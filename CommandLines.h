@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #define HA_VERSION "0.25.0-r726"
+#define KD_HIFIASM_VERSION "0.1.0rc1"
 
 #define VERBOSE 0
 

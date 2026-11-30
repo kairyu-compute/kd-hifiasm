@@ -18,7 +18,8 @@
 #include "Assembly.h"
 #include "hic.h"
 #include "gfa_ut.h"
-KSEQ_INIT(gzFile, gzread)
+#include "kd_gzio.h"
+KSEQ_INIT(kd_gz_t*, kd_gzread)
 
 #define oreg_xe_lt(a, b) (((uint64_t)(a).x_pos_e<<32|(a).x_pos_s) < ((uint64_t)(b).x_pos_e<<32|(b).x_pos_s))
 KSORT_INIT(or_xe, overlap_region, oreg_xe_lt)
@@ -12870,12 +12871,12 @@ int alignment_ul_pipeline(uldat_t* sl, const enzyme *fn)
     double index_time = yak_realtime();
     int i;
     for (i = 0; i < fn->n; i++){
-        gzFile fp;
-        if ((fp = gzopen(fn->a[i], "r")) == 0) return 0;
+        kd_gz_t *fp;
+        if ((fp = kd_gzopen(fn->a[i], "r")) == 0) return 0;
         sl->ks = kseq_init(fp);
         kt_pipeline(3, worker_ul_pipeline, sl, 3);
         kseq_destroy(sl->ks);
-        gzclose(fp);
+        kd_gzclose(fp);
     }
 	sl->hits.total_base = sl->total_base;
 	sl->hits.total_pair = sl->total_pair;
@@ -13213,16 +13214,16 @@ void destory_ucr_file_t(uldat_t *sl)
 
 void debug_sl_compress_base_disk_0(uldat_t *sl, char* gfa_name)
 {
-	int32_t ret, rid = 0, sr_0, sr_1; gzFile fp;
+	int32_t ret, rid = 0, sr_0, sr_1; kd_gz_t *fp;
 	init_ucr_file_t(sl, gfa_name, 1);
-	fp = gzopen(gfa_name, "r"); assert(fp);
+	fp = kd_gzopen(gfa_name, "r"); assert(fp);
     sl->ks = kseq_init(fp);
 	while ((ret = kseq_read(sl->ks)) >= 0) {
 		write_compress_base_disk(sl->ucr_s->fp, rid, sl->ks->seq.s, sl->ks->seq.l, &(sl->ucr_s->u));
 		rid++;   
 	}
 	kseq_destroy(sl->ks);
-    gzclose(fp);
+    kd_gzclose(fp);
 
 	destory_ucr_file_t(sl);
 
@@ -13230,7 +13231,7 @@ void debug_sl_compress_base_disk_0(uldat_t *sl, char* gfa_name)
 	uint64_t ulid; uint32_t ulen; kvec_t(char) des; kv_init(des);
 	init_ucr_file_t(sl, gfa_name, 2); rid = 0;
 
-	fp = gzopen(gfa_name, "r"); assert(fp);
+	fp = kd_gzopen(gfa_name, "r"); assert(fp);
     sl->ks = kseq_init(fp);
 	while (1) {
 		sr_0 = kseq_read(sl->ks); des.n = 0; 
@@ -13249,7 +13250,7 @@ void debug_sl_compress_base_disk_0(uldat_t *sl, char* gfa_name)
 		rid++;   
 	}
 	kseq_destroy(sl->ks); kv_destroy(des);
-    gzclose(fp);
+    kd_gzclose(fp);
 
 	destory_ucr_file_t(sl);
 	fprintf(stderr, "[M::%s::] ==> Have checked %d UL reads\n", __func__, rid);
@@ -19996,12 +19997,12 @@ int scall_ul_pipeline(uldat_t* sl, const enzyme *fn)
 
 	init_all_ul_t(&UL_INF, &R_INF);
     for (i = 0; i < fn->n; i++){
-        gzFile fp;
-        if ((fp = gzopen(fn->a[i], "r")) == 0) return 0;
+        kd_gz_t *fp;
+        if ((fp = kd_gzopen(fn->a[i], "r")) == 0) return 0;
         sl->ks = kseq_init(fp);
         kt_pipeline(3, worker_ul_scall_pipeline, sl, 3);
         kseq_destroy(sl->ks);
-        gzclose(fp);
+        kd_gzclose(fp);
     }
 	sl->hits.total_base = sl->total_base;
 	sl->hits.total_pair = sl->total_pair;
@@ -20023,12 +20024,12 @@ int rescall_ul_pipeline(uldat_t* sl, const enzyme *fn)
 	// overall_zdbg = init_mul_debug_prt_t(UL_INF.n);
 
     for (i = 0; i < fn->n; i++){
-        gzFile fp;
-        if ((fp = gzopen(fn->a[i], "r")) == 0) return 0;
+        kd_gz_t *fp;
+        if ((fp = kd_gzopen(fn->a[i], "r")) == 0) return 0;
         sl->ks = kseq_init(fp);
         kt_pipeline(3, worker_ul_rescall_pipeline, sl, 3);
         kseq_destroy(sl->ks);
-        gzclose(fp);
+        kd_gzclose(fp);
     }
 	sl->hits.total_base = sl->total_base;
 	sl->hits.total_pair = sl->total_pair;
@@ -20054,12 +20055,12 @@ int recorrect_ul_pipeline(uldat_t* sl, const enzyme *fn)
     int32_t i; 
 
     for (i = 0; i < fn->n; i++){
-        gzFile fp;
-        if ((fp = gzopen(fn->a[i], "r")) == 0) return 0;
+        kd_gz_t *fp;
+        if ((fp = kd_gzopen(fn->a[i], "r")) == 0) return 0;
         sl->ks = kseq_init(fp);
         kt_pipeline(2, worker_ul_recorrect_pipeline, sl, 2);
         kseq_destroy(sl->ks);
-        gzclose(fp);
+        kd_gzclose(fp);
     }
 	sl->hits.total_base = sl->total_base;
 	sl->hits.total_pair = sl->total_pair;

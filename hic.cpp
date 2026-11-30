@@ -16,7 +16,8 @@
 #include "kdq.h"
 #include "horder.h"
 #include "gfa_ut.h"
-KSEQ_INIT(gzFile, gzread)
+#include "kd_gzio.h"
+KSEQ_INIT(kd_gz_t*, kd_gzread)
 KDQ_INIT(uint64_t)
 
 
@@ -2053,8 +2054,8 @@ int load_reads(reads_t* x, const enzyme *fn1, const enzyme *fn2)
 
     for (i = 0; i < fn1->n && i < fn2->n; i++)
     {
-        gzFile fp;
-        if ((fp = gzopen(fn1->a[i], "r")) == 0)
+        kd_gz_t *fp;
+        if ((fp = kd_gzopen(fn1->a[i], "r")) == 0)
         {
             kv_destroy(x->name);
             kv_destroy(x->name_Len);
@@ -2080,7 +2081,7 @@ int load_reads(reads_t* x, const enzyme *fn1, const enzyme *fn2)
         }
         
         kseq_destroy(ks);
-        gzclose(fp);
+        kd_gzclose(fp);
     }
     kv_push(uint64_t, x->name_Len, name_tot);
     kv_push(uint64_t, x->r_Len, base_total);
@@ -2091,11 +2092,11 @@ int load_reads(reads_t* x, const enzyme *fn1, const enzyme *fn2)
 
 void test_reads(reads_t* x, const char *fn)
 {
-    gzFile fp;
+    kd_gz_t *fp;
     kseq_t *ks;
     int ret, i = 0;
 
-    if ((fp = gzopen(fn, "r")) == 0) return;
+    if ((fp = kd_gzopen(fn, "r")) == 0) return;
     ks = kseq_init(fp);
     while (((ret = kseq_read(ks)) >= 0))
     {
@@ -2107,7 +2108,7 @@ void test_reads(reads_t* x, const char *fn)
     }
 
     kseq_destroy(ks);
-    gzclose(fp);
+    kd_gzclose(fp);
 }
 
 void destory_reads(reads_t* x)
@@ -15268,9 +15269,9 @@ int alignment_worker_pipeline(sldat_t* sl, const enzyme *fn1, const enzyme *fn2)
     int i;
     for (i = 0; i < fn1->n && i < fn2->n; i++)
     {
-        gzFile fp1, fp2;
-        if ((fp1 = gzopen(fn1->a[i], "r")) == 0) return 0;
-        if ((fp2 = gzopen(fn2->a[i], "r")) == 0) return 0;
+        kd_gz_t *fp1, *fp2;
+        if ((fp1 = kd_gzopen(fn1->a[i], "r")) == 0) return 0;
+        if ((fp2 = kd_gzopen(fn2->a[i], "r")) == 0) return 0;
         sl->ks1 = kseq_init(fp1);
         sl->ks2 = kseq_init(fp2);
 
@@ -15278,8 +15279,8 @@ int alignment_worker_pipeline(sldat_t* sl, const enzyme *fn1, const enzyme *fn2)
         
         kseq_destroy(sl->ks1);
         kseq_destroy(sl->ks2);
-        gzclose(fp1);
-        gzclose(fp2);
+        kd_gzclose(fp1);
+        kd_gzclose(fp2);
     }
     fprintf(stderr, "[M::%s::%.3f] ==> Qualification\n", __func__, yak_realtime()-index_time);
 

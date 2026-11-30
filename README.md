@@ -1,3 +1,22 @@
+# kd-hifiasm (MalamuteAsm)
+
+`kd-hifiasm` (`0.1.0rc1`) is Kairyu-DNA's MIT-licensed Apple Silicon ARM64 and RAM-aware derivative of upstream `chhylp123/hifiasm` `0.25.0` (pinned commit `ec9a8b222d149d25b7355e83765698640d59b189`).
+
+Key additions over upstream `hifiasm 0.25.0` (preserving 100% scientific GFA parity):
+
+- Native ARM64 NEON SIMD backend (`kd_simd_neon.h`) replacing x86-only `-msse4.2 -mpopcnt` flags and SSE headers on Apple Silicon (`macos-arm64`) and Linux `aarch64`, while preserving native SSE4.2 on `x86_64`.
+- Optional `libdeflate` fast gzip and BGZF reader (`kd_gzio.{h,c}`) with automatic streaming `zlib` fallback (`HAVE_LIBDEFLATE=0` at build time or `KD_HIFIASM_FORCE_ZLIB=1` at runtime).
+- Advisory `--memory-budget <SIZE|auto>` scheduler (`kd_budget.{h,cpp}`) that detects host and Linux cgroup v2/v1 RAM and tunes the `-f` bloom-filter bit shift and thread cap so 8-16 GiB systems do not OOM on the upstream 37-bit (16 GiB) default bloom filter.
+- `--doctor` diagnostics reporting SIMD backend, gzip backend, host/cgroup RAM, and recommended `-f` settings.
+
+```sh
+make -j4 kd-hifiasm
+./kd-hifiasm --doctor
+./kd-hifiasm --memory-budget 8G -o asm -t 4 reads.fq.gz
+```
+
+---
+
 ## <a name="started"></a>Getting Started
 
 ```sh

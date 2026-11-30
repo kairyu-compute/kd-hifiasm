@@ -8,6 +8,8 @@
 #include "CommandLines.h"
 #include "ketopt.h"
 #include "kseq.h"
+#include "kd_budget.h"
+#include "kd_gzio.h"
 
 KSEQ_INIT(gzFile, gzread)
 
@@ -81,6 +83,9 @@ static ko_longopt_t long_options[] = {
     { "ul-m",     ko_required_argument, 363},
     { "rl-cut",     ko_required_argument, 364},
     { "sc-cut",     ko_required_argument, 365},
+    { "memory-budget", ko_required_argument, 366 },
+    { "doctor",     ko_no_argument, 367 },
+    { "help",       ko_no_argument, 'h' },
     // { "path-round",     ko_required_argument, 348},
 	{ 0, 0, 0 }
 };
@@ -94,11 +99,14 @@ double Get_T(void)
 
 void Print_H(hifiasm_opt_t* asm_opt)
 {
-    fprintf(stderr, "Usage: hifiasm [options] <in_1.fq> <in_2.fq> <...>\n");
+    fprintf(stderr, "Usage: kd-hifiasm [options] <in_1.fq> <in_2.fq> <...>\n");
     fprintf(stderr, "Options:\n");
 	fprintf(stderr, "  Input/Output:\n");
     fprintf(stderr, "    -o STR       prefix of output files [%s]\n", asm_opt->output_file_name);
     fprintf(stderr, "    -t INT       number of threads [%d]\n", asm_opt->thread_num);
+    fprintf(stderr, "    --memory-budget STR\n");
+    fprintf(stderr, "                 advisory RAM budget (e.g. 2G, 8G, 16G, auto) tuning -f bloom bits and thread cap\n");
+    fprintf(stderr, "    --doctor     print platform SIMD/gzip/RAM diagnostics and exit\n");
     fprintf(stderr, "    -h           show help information\n");
     fprintf(stderr, "    --version    show version number\n");
     fprintf(stderr, "  Preset options:\n");
@@ -867,6 +875,9 @@ int CommandLine_process(int argc, char *argv[], hifiasm_opt_t* asm_opt)
     ketopt_t opt = KETOPT_INIT;
 
     int c;
+    int user_set_bf = 0;
+    int user_set_threads = 0;
+    const char *memory_budget_arg = NULL;
 
     while ((c = ketopt(&opt, argc, argv, 1, "hvt:o:k:w:m:n:r:a:b:z:x:y:p:c:d:M:P:if:D:FN:1:2:3:4:5:l:s:O:eu:", long_options)) >= 0) {
         if (c == 'h')
@@ -876,11 +887,20 @@ int CommandLine_process(int argc, char *argv[], hifiasm_opt_t* asm_opt)
         } 
         else if (c == 'v' || c == 300)
         {
-			puts(HA_VERSION);
+			printf("%s (kd-hifiasm %s)\n", HA_VERSION, KD_HIFIASM_VERSION);
             return 0;
         }
-		else if (c == 'f') asm_opt->bf_shift = atoi(opt.arg);
-        else if (c == 't') asm_opt->thread_num = atoi(opt.arg); 
+        else if (c == 367)
+        {
+            kd_print_hifiasm_doctor(stdout, KD_HIFIASM_VERSION, HA_VERSION);
+            return 0;
+        }
+        else if (c == 366)
+        {
+            memory_budget_arg = opt.arg;
+        }
+		else if (c == 'f') { asm_opt->bf_shift = atoi(opt.arg); user_set_bf = 1; }
+        else if (c == 't') { asm_opt->thread_num = atoi(opt.arg); user_set_threads = 1; } 
         else if (c == 'o') asm_opt->output_file_name = opt.arg;
         else if (c == 'r') asm_opt->number_of_round = atoi(opt.arg);
         else if (c == 'k') asm_opt->k_mer_length = atoi(opt.arg);
@@ -1027,6 +1047,52 @@ int CommandLine_process(int argc, char *argv[], hifiasm_opt_t* asm_opt)
     {
         Print_H(asm_opt);
         return 0;
+    }
+
+    if (memory_budget_arg != NULL)
+    {
+        uint64_t req_bytes = 0;
+        int is_auto = 0;
+        if (!kd_parse_memory_budget(memory_budget_arg, &req_bytes, &is_auto))
+        {
+            fprintf(stderr, "[ERROR] invalid --memory-budget value \"%s\" (expected e.g. 2G, 8G, 16G, auto)\n", memory_budget_arg);
+            exit(1);
+        }
+        kd_host_mem_t host;
+        kd_detect_host_memory(&host);
+        kd_hifiasm_plan_t plan;
+        kd_plan_hifiasm_budget(
+            &host,
+            req_bytes,
+            is_auto,
+            user_set_bf,
+            asm_opt->bf_shift,
+            user_set_threads,
+            asm_opt->thread_num,
+            &plan);
+        asm_opt->bf_shift = plan.bf_shift;
+        asm_opt->thread_num = plan.threads;
+        kd_gzio_set_mem_budget(plan.effective_budget_bytes);
+        const double GiB = 1024.0 * 1024.0 * 1024.0;
+        fprintf(stderr,
+                "[M::kd-hifiasm] advisory --memory-budget=%s -> effective=%.2f GiB (host=%.2f GiB, cgroup=%s), bf_shift=%d (bloom=%.2f GiB%s), threads=%d%s\n",
+                memory_budget_arg,
+                plan.effective_budget_bytes / GiB,
+                host.total_bytes / GiB,
+                host.has_cgroup_limit ? "active" : "none",
+                plan.bf_shift,
+                plan.bloom_bytes / GiB,
+                plan.bf_overridden_by_user ? ", user -f preserved" : "",
+                plan.threads,
+                plan.threads_capped ? " (capped)" : "");
+        if (plan.bf_exceeds_budget)
+        {
+            fprintf(stderr,
+                    "[W::kd-hifiasm] explicit -f %d allocates %.2f GiB bloom filter, exceeding advisory budget %.2f GiB\n",
+                    plan.bf_shift,
+                    plan.bloom_bytes / GiB,
+                    plan.effective_budget_bytes / GiB);
+        }
     }
 
     get_queries(argc, argv, &opt, asm_opt);

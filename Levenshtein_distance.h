@@ -3,10 +3,7 @@
 
 #define __STDC_LIMIT_MACROS
 #include <stdint.h>
-#include "emmintrin.h"
-#include "nmmintrin.h"
-#include "smmintrin.h"
-#include <immintrin.h>
+#include "kd_simd_neon.h"
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>

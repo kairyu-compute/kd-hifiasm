@@ -1,0 +1,120 @@
+name: kd-hifiasm CI
+
+on:
+  push:
+    branches:
+      - main
+      - "release/**"
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-and-verify:
+    name: ${{ matrix.arch_label }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            arch_label: macos-arm64
+            is_arm64: true
+          - os: ubuntu-24.04-arm
+            arch_label: linux-arm64
+            is_arm64: true
+          - os: ubuntu-24.04
+            arch_label: linux-x86_64
+            is_arm64: false
+
+    steps:
+      - name: Checkout repository with full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install libdeflate pkg-config
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -q -y build-essential zlib1g-dev libdeflate-dev pkg-config python3
+
+      - name: Build stock hifiasm 0.25.0 baseline
+        run: |
+          git worktree add --detach /tmp/stock-hifiasm ec9a8b222d149d25b7355e83765698640d59b189
+          if [ "${{ matrix.is_arm64 }}" = "true" ]; then
+            # Upstream hifiasm 0.25.0 hardcodes x86 SSE4.2 headers and flags; apply ONLY the
+            # minimal SIMD shim on ARM64 runners while keeping upstream zlib I/O and CLI untouched.
+            cp kd_simd_neon.h /tmp/stock-hifiasm/kd_simd_neon.h
+            python3 -c '
+          from pathlib import Path
+          p = Path("/tmp/stock-hifiasm/Levenshtein_distance.h")
+          txt = p.read_text()
+          old = "#include \"emmintrin.h\"\n#include \"nmmintrin.h\"\n#include \"smmintrin.h\"\n#include <immintrin.h>"
+          assert old in txt
+          p.write_text(txt.replace(old, "#include \"kd_simd_neon.h\"", 1))
+          '
+            make -C /tmp/stock-hifiasm -j4 CXXFLAGS="-g -O3 -fomit-frame-pointer -Wall" hifiasm
+          else
+            # On x86_64, compile 100% unmodified upstream hifiasm 0.25.0.
+            make -C /tmp/stock-hifiasm -j4 hifiasm
+          fi
+          /tmp/stock-hifiasm/hifiasm --version
+
+      - name: Build kd-hifiasm with libdeflate and verify portable flags
+        run: |
+          make clean
+          make -j4 HAVE_LIBDEFLATE=1 kd-hifiasm | tee build.log
+          if grep -E "march=native|mcpu=native" build.log; then
+            echo "ERROR: non-portable native CPU flag detected"
+            exit 1
+          fi
+          ./kd-hifiasm --version
+          ./kd-hifiasm --doctor
+
+      - name: Verify libdeflate linkage (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          otool -L ./kd-hifiasm
+          otool -L ./kd-hifiasm | grep -i libdeflate
+
+      - name: Verify libdeflate linkage (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          ldd ./kd-hifiasm
+          ldd ./kd-hifiasm | grep -i libdeflate
+
+      - name: Compile and run SIMD, budget, and differential assembly parity suite (libdeflate)
+        run: |
+          EXTRA_INC=""
+          EXTRA_LIB="-ldeflate -lz -lm"
+          if [ -d /opt/homebrew/opt/libdeflate ]; then
+            EXTRA_INC="-I/opt/homebrew/opt/libdeflate/include"
+            EXTRA_LIB="-L/opt/homebrew/opt/libdeflate/lib -Wl,-rpath,/opt/homebrew/opt/libdeflate/lib -ldeflate -lz -lm"
+          elif [ -d /usr/local/opt/libdeflate ]; then
+            EXTRA_INC="-I/usr/local/opt/libdeflate/include"
+            EXTRA_LIB="-L/usr/local/opt/libdeflate/lib -Wl,-rpath,/usr/local/opt/libdeflate/lib -ldeflate -lz -lm"
+          fi
+          g++ -O3 -Wall -DHAVE_LIBDEFLATE $EXTRA_INC tests/test_kd_simd_gzio.cpp kd_gzio.o kd_budget.o -o /tmp/test_kd_simd_gzio $EXTRA_LIB
+          python3 tests/ci_kd_hifiasm_parity.py \
+            --stock /tmp/stock-hifiasm/hifiasm \
+            --kd-hifiasm ./kd-hifiasm \
+            --unit-bin /tmp/test_kd_simd_gzio
+
+      - name: Verify pure zlib fallback build (HAVE_LIBDEFLATE=0)
+        run: |
+          make clean
+          make -j4 HAVE_LIBDEFLATE=0 kd-hifiasm
+          ./kd-hifiasm --version
+          ./kd-hifiasm --doctor
+          g++ -O3 -Wall tests/test_kd_simd_gzio.cpp kd_gzio.o kd_budget.o -o /tmp/test_kd_simd_gzio_zlib -lz -lm
+          python3 tests/ci_kd_hifiasm_parity.py \
+            --stock /tmp/stock-hifiasm/hifiasm \
+            --kd-hifiasm ./kd-hifiasm \
+            --unit-bin /tmp/test_kd_simd_gzio_zlib

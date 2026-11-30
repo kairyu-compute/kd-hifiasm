@@ -1,3 +1,12 @@
-.*.swp
 *.o
-*.json
+*.a
+*.dSYM
+*.log
+kd-hifiasm
+hifiasm
+build.log
+tests/*.bin
+tests/test_*
+!tests/*.py
+!tests/*.c
+!tests/*.cpp

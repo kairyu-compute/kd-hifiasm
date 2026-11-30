@@ -6,6 +6,7 @@
 #include "kthread.h"
 #include "khashl.h"
 #include "kseq.h"
+#include "kd_gzio.h"
 #include "ksort.h"
 #include "htab.h"
 #include "Process_Read.h"
@@ -564,7 +565,7 @@ inline uint64_t flt_quals(char *sc_a, uint64_t sc_l, uint64_t sc_off, int64_t sc
 /**********************************
  * Buffer for counting all k-mers *
  **********************************/
-KSEQ_INIT(gzFile, gzread)
+KSEQ_INIT(kd_gz_t*, kd_gzread)
 #define HAF_COUNT_EXACT  0x1
 #define HAF_COUNT_ALL    0x2
 #define HAF_RS_WRITE_LEN 0x4
@@ -889,14 +890,14 @@ void debug_adapter(const hifiasm_opt_t *asm_opt, All_reads *rs)
 {
 	int ret;
     uint32_t i, m, pass, unpass;
-    gzFile fp = 0;
+    kd_gz_t *fp = 0;
     kseq_t *ks = NULL;
 	UC_Read ucr;
 	init_UC_Read(&ucr);
 
     for (i = m = pass = unpass = 0; i < (uint32_t)asm_opt->num_reads; ++i)
     {
-		if ((fp = gzopen(asm_opt->read_file_names[i], "r")) == 0) continue;
+		if ((fp = kd_gzopen(asm_opt->read_file_names[i], "r")) == 0) continue;
 		ks = kseq_init(fp);
 		while ((ret = kseq_read(ks)) >= 0) 
 		{
@@ -916,7 +917,7 @@ void debug_adapter(const hifiasm_opt_t *asm_opt, All_reads *rs)
 			m++;
 		}
         kseq_destroy(ks);
-        gzclose(fp);
+        kd_gzclose(fp);
 		ks = NULL;
 		fp = 0;
     }
@@ -933,7 +934,7 @@ static ha_ct_t *yak_count(const yak_copt_t *opt, const char *fn, int flag, ha_pt
 	int read_rs = (rs && (flag & HAF_RS_READ));
 	int ug_rs = (us && (flag & HAF_UG_READ));
 	pl_data_t pl;
-	gzFile fp = 0;
+	kd_gz_t *fp = 0;
 	memset(&pl, 0, sizeof(pl_data_t));
 	pl.n_seq = *n_seq; 
 	if(ug_rs) {
@@ -942,7 +943,7 @@ static ha_ct_t *yak_count(const yak_copt_t *opt, const char *fn, int flag, ha_pt
 		pl.rs_in = rs;
 		init_UC_Read(&pl.ucr);
 	} else {///for 0-th counting, go into here
-		if ((fp = gzopen(fn, "r")) == 0) return 0;
+		if ((fp = kd_gzopen(fn, "r")) == 0) return 0;
 		pl.ks = kseq_init(fp);
 	}
 	///for 0-th counting, read all reads into pl.rs_out
@@ -973,7 +974,7 @@ static ha_ct_t *yak_count(const yak_copt_t *opt, const char *fn, int flag, ha_pt
 		destory_UC_Read(&pl.ucr);
 	} else if(!read_rs && !ug_rs) {
 		kseq_destroy(pl.ks);
-		gzclose(fp);
+		kd_gzclose(fp);
 	}
 	*n_seq = pl.n_seq;
 	if (pl.opt->w > 1) fprintf(stderr, "[M::%s] collected %ld minimizers\n", __func__, (long)pl.n_mz);
