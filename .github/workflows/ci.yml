@@ -94,6 +94,10 @@ jobs:
         run: |
           EXTRA_INC=""
           EXTRA_LIB="-ldeflate -lz -lm"
+          SIMD_FLAGS=""
+          if [ "${{ matrix.is_arm64 }}" != "true" ]; then
+            SIMD_FLAGS="-msse4.2 -mpopcnt"
+          fi
           if [ -d /opt/homebrew/opt/libdeflate ]; then
             EXTRA_INC="-I/opt/homebrew/opt/libdeflate/include"
             EXTRA_LIB="-L/opt/homebrew/opt/libdeflate/lib -Wl,-rpath,/opt/homebrew/opt/libdeflate/lib -ldeflate -lz -lm"
@@ -101,7 +105,7 @@ jobs:
             EXTRA_INC="-I/usr/local/opt/libdeflate/include"
             EXTRA_LIB="-L/usr/local/opt/libdeflate/lib -Wl,-rpath,/usr/local/opt/libdeflate/lib -ldeflate -lz -lm"
           fi
-          g++ -O3 -Wall -DHAVE_LIBDEFLATE $EXTRA_INC tests/test_kd_simd_gzio.cpp kd_gzio.o kd_budget.o -o /tmp/test_kd_simd_gzio $EXTRA_LIB
+          g++ -O3 $SIMD_FLAGS -Wall -DHAVE_LIBDEFLATE $EXTRA_INC tests/test_kd_simd_gzio.cpp kd_gzio.o kd_budget.o -o /tmp/test_kd_simd_gzio $EXTRA_LIB
           python3 tests/ci_kd_hifiasm_parity.py \
             --stock /tmp/stock-hifiasm/hifiasm \
             --kd-hifiasm ./kd-hifiasm \
@@ -113,7 +117,11 @@ jobs:
           make -j4 HAVE_LIBDEFLATE=0 kd-hifiasm
           ./kd-hifiasm --version
           ./kd-hifiasm --doctor
-          g++ -O3 -Wall tests/test_kd_simd_gzio.cpp kd_gzio.o kd_budget.o -o /tmp/test_kd_simd_gzio_zlib -lz -lm
+          SIMD_FLAGS=""
+          if [ "${{ matrix.is_arm64 }}" != "true" ]; then
+            SIMD_FLAGS="-msse4.2 -mpopcnt"
+          fi
+          g++ -O3 $SIMD_FLAGS -Wall tests/test_kd_simd_gzio.cpp kd_gzio.o kd_budget.o -o /tmp/test_kd_simd_gzio_zlib -lz -lm
           python3 tests/ci_kd_hifiasm_parity.py \
             --stock /tmp/stock-hifiasm/hifiasm \
             --kd-hifiasm ./kd-hifiasm \
